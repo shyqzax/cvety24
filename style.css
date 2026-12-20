@@ -6,7 +6,7 @@
   --cream:#fbf1de; --frost:#bfcbe0; --amber:#ffb84d; --glow:#ffd58a;
 }
 *{box-sizing:border-box}
-html{scroll-padding-top:12px}
+html{scroll-padding-top:16px}
 html,body{margin:0}
 body{font:400 17px/1.55 Onest,system-ui,sans-serif;color:var(--cream);background:var(--ink);-webkit-text-size-adjust:100%}
 a{color:inherit}
@@ -16,9 +16,9 @@ a{color:inherit}
 .demo{margin:0;padding:8px 20px;font-size:13px;line-height:1.4;color:#d7deea;background:#0a1224;border-bottom:1px solid #253457}
 
 /* ---------- первый экран ---------- */
-.hero{position:relative;overflow:hidden;
+.hero{position:relative;overflow:hidden;isolation:isolate;
   background:linear-gradient(90deg,rgba(14,24,48,.95) 0%,rgba(14,24,48,.82) 45%,rgba(14,24,48,.4) 100%),linear-gradient(0deg,var(--ink),rgba(14,24,48,0) 35%),url(img/night.jpg) center/cover}
-.hero .in{max-width:1240px;margin:0 auto;padding:26px 40px 56px;display:grid;grid-template-columns:1.05fr .95fr;
+.hero .in{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:26px 40px 56px;display:grid;grid-template-columns:1.05fr .95fr;
   grid-template-areas:"top top" "h1 win" "buy win" "more win";column-gap:56px;align-items:start}
 .top{grid-area:top;display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:22px}
 .logo{font:400 30px/1 Forum,serif;letter-spacing:.01em;white-space:nowrap}
@@ -141,7 +141,9 @@ footer p{margin:0 0 6px}
 
 /* нижняя панель на телефоне */
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(10,18,36,.96);border-top:1px solid var(--line)}
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(10,18,36,.96);border-top:1px solid var(--line);
+  transform:translateY(110%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.7,.2,1),visibility 0s linear .32s}
+.bar.on{transform:none;visibility:visible;transition:transform .32s cubic-bezier(.2,.7,.2,1),visibility 0s}
 .bar .t{display:flex;flex-direction:column;min-width:0}
 .bar b{font:400 26px/1.1 Forum,serif}
 .bar span{color:var(--frost);font-size:13px;line-height:1.3}
@@ -184,3 +186,50 @@ footer p{margin:0 0 6px}
 @media (max-width:360px){h1{font-size:28px}.sum b{font-size:34px}}
 h2[tabindex]:focus{outline:none}
 .bar .ev{font-size:12px}
+
+/* заголовок раздела после перехода не прижат к краю экрана */
+#pick-h,#flowers-h{scroll-margin-top:20px}
+#flowers-h:focus{outline:none}
+
+/* ---------- движение ---------- */
+/* Всё спокойно: 200–500 мс. При «уменьшить движение» — ничего не двигается (внизу). */
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+/* снег на улице — за окном */
+.snow{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+
+/* свет витрины чуть заметно «дышит» */
+.glass:before{content:'';position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(70% 55% at 50% 40%,rgba(255,244,214,.55),rgba(255,244,214,0) 70%);opacity:.55;animation:breath 6s ease-in-out infinite alternate}
+.win:after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;box-shadow:0 0 140px 10px rgba(255,170,60,.22);opacity:.6;animation:breath 6s ease-in-out infinite alternate}
+@keyframes breath{from{opacity:.45}to{opacity:1}}
+
+/* букет: цветы встают на место, появляются и исчезают */
+.bq.live .fl{transition:transform .42s cubic-bezier(.2,.7,.2,1),opacity .3s ease}
+.bq.live .sv,.bq.live .empty{transition:opacity .3s ease}
+.bq.live .bow{transition:transform .42s cubic-bezier(.2,.7,.2,1),opacity .3s ease}
+
+/* скидка сработала — строка мягко подсвечивается один раз */
+.flash{animation:glow .5s ease-out}
+@keyframes glow{0%{background-color:rgba(169,227,176,.32);box-shadow:0 0 0 6px rgba(169,227,176,.18)}100%{background-color:rgba(169,227,176,0);box-shadow:0 0 0 6px rgba(169,227,176,0)}}
+.got,.ln.off{border-radius:8px}
+
+/* разделы проявляются при прокрутке */
+.motion .reveal{opacity:0;transform:translateY(18px);transition:opacity .5s ease,transform .5s cubic-bezier(.2,.7,.2,1)}
+.motion .reveal.shown{opacity:1;transform:none}
+
+/* карточки и кнопки отзываются */
+.btn,.sets button,.tile,.tabs button,.step button,.seg span{transition:transform .2s ease,background-color .2s ease,border-color .2s ease,box-shadow .2s ease}
+@media (hover:hover) and (pointer:fine){
+  .btn:hover{transform:translateY(-1px)}
+  .b1:hover{box-shadow:0 6px 18px rgba(255,184,77,.25)}
+  .sets button:hover{transform:translateY(-3px);border-color:rgba(255,184,77,.5)}
+  .tile:hover{transform:translateY(-2px);border-color:rgba(255,184,77,.35)}
+  .tabs button:hover{border-color:var(--glow)}
+}
+.btn:active,.sets button:active,.tabs button:active,.step button:active,.seg label:active span{transform:scale(.96)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .snow{display:none}
+}

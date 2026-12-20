@@ -188,13 +188,13 @@ function bouquetLayout(counts, shop) {
   const parts = [];
   for (const p of gpts) {
     const v = p.f.alt && Math.floor(p.j) % 2 ? p.f.alt : p.f;
-    parts.push({ id: p.f.id, img: v.id || p.f.id, w: v.w, h: v.h, x: cx + p.x * scale, y: cy + p.y * scale, size: p.size * scale,
+    parts.push({ key: p.f.id + ':' + p.j, id: p.f.id, img: v.id || p.f.id, w: v.w, h: v.h, x: cx + p.x * scale, y: cy + p.y * scale, size: p.size * scale,
       rot: (p.th * 180) / Math.PI + 90 + (p.k - 0.5) * 30, green: true, z: -1 });
   }
   for (const p of heads) {
     const ang = Math.atan2(p.y, p.x);
     const rot = p.f.dir && (p.x || p.y) ? (ang * 180) / Math.PI + 90 + (p.k - 0.5) * 20 : (p.k - 0.5) * 60;
-    parts.push({ id: p.f.id, img: p.f.id, w: p.f.w, h: p.f.h, x: cx + p.x * scale, y: cy + p.y * scale, size: p.size * scale, rot, green: false, z: p.edge });
+    parts.push({ key: p.f.id + ':' + p.j, id: p.f.id, img: p.f.id, w: p.f.w, h: p.f.h, x: cx + p.x * scale, y: cy + p.y * scale, size: p.size * scale, rot, green: false, z: p.edge });
   }
   // зелень сзади, потом головки от края к середине: середина купола сверху
   parts.sort((a, b) => (a.z === -1 || b.z === -1 ? a.z - b.z : b.z - a.z));
@@ -203,37 +203,49 @@ function bouquetLayout(counts, shop) {
 }
 
 const f1 = (n) => n.toFixed(1);
+const looks = (shop) => ({
+  // цвет ленты: [бант, тень банта, концы, узел]; стебли: [стебель, тень]
+  rb: (shop.look && shop.look.ribbon) || ['#f2a7ba', '#c96c86', '#e98fa6', '#e07f99'],
+  st: (shop.look && shop.look.stem) || ['#5f8a52', '#3f6b3a'],
+});
+const EMPTY = '<g fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="3" stroke-linecap="round"><path d="M200 380V250M180 376l14-120M220 376l-14-120" stroke-dasharray="2 9"/><circle cx="200" cy="170" r="70" stroke-dasharray="8 10"/></g>';
+const SHADOW = (id) => `<filter id="${id}" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".35"/></filter>`;
+
+/** Стебли от каждой головки сходятся к ленте и идут вниз пучком */
+function stemsSvg(parts, tie, st) {
+  if (!tie || !parts.length) return '';
+  const all = [...parts].sort((a, b) => a.x - b.x); // слева направо, чтобы пучок под лентой не перекрещивался
+  const n = all.length;
+  const d = all.map((p, i) => {
+    const sx = p.x, sy = p.y + p.size * (p.green ? 0.3 : 0.25);
+    const bx = tie.x + (i - (n - 1) / 2) * Math.min(2.2, 26 / n), ex = tie.x + (i - (n - 1) / 2) * Math.min(5.5, 64 / n);
+    return `<path d="M${f1(sx)} ${f1(sy)}C${f1(sx)} ${f1((sy + tie.y) / 2 + 10)} ${f1(bx)} ${f1(tie.y - 30)} ${f1(bx)} ${f1(tie.y)}L${f1(ex)} ${f1(tie.y + 74)}"/>`;
+  }).join('');
+  return `<g fill="none" stroke="${st[0]}" stroke-width="3.6" stroke-linecap="round">${d}</g><g fill="none" stroke="${st[1]}" stroke-width="1" stroke-linecap="round" opacity=".5">${d}</g>`;
+}
+
+/** Бант в точке (0, 0) — его ставят на место ленты */
+function bowSvg(rb) {
+  return `<path d="M-3 2c-10 10-14 30-12 44 6-6 10-14 12-20M3 2c10 10 14 30 12 44-6-6-10-14-12-20" fill="${rb[2]}"/>` +
+    `<path d="M0 0c-14-16-38-18-40-6s22 14 40 6zM0 0c14-16 38-18 40-6s-22 14-40 6z" fill="${rb[0]}" stroke="${rb[1]}" stroke-width="1.5"/>` +
+    `<rect x="-14" y="-7" width="28" height="14" rx="6" fill="${rb[0]}" stroke="${rb[1]}" stroke-width="1.5"/><rect x="-6" y="-8" width="12" height="16" rx="5" fill="${rb[3]}"/>`;
+}
+
+/** Картинка цветка размером 100 по большей стороне, центр в (0, 0). Размер и место задаёт transform снаружи. */
+function headSvg(p) {
+  const m = Math.max(p.w, p.h), w = (100 * p.w) / m, h = (100 * p.h) / m;
+  return `<image href="img/h-${p.img}.webp" x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}"/>`;
+}
+const place = (p) => `translate(${f1(p.x)} ${f1(p.y)}) rotate(${p.rot.toFixed(0)}) scale(${(p.size / 100).toFixed(4)})`;
 
 /** SVG букета. Картинки берутся из img/h-<id>.webp. */
 function bouquetSvg(counts, shop, label) {
   const { parts, tie } = bouquetLayout(counts, shop);
-  // цвет ленты: [бант, тень банта, концы, узел]; стебли: [стебель, тень]
-  const rb = (shop.look && shop.look.ribbon) || ['#f2a7ba', '#c96c86', '#e98fa6', '#e07f99'];
-  const st = (shop.look && shop.look.stem) || ['#5f8a52', '#3f6b3a'];
-  if (!parts.length) {
-    return `<svg viewBox="0 0 400 400" class="bq" role="img" aria-label="Букет пока пустой"><g fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="3" stroke-linecap="round"><path d="M200 380V250M180 376l14-120M220 376l-14-120" stroke-dasharray="2 9"/><circle cx="200" cy="170" r="70" stroke-dasharray="8 10"/></g></svg>`;
-  }
-  let stems = '', bow = '';
-  if (tie) {
-    // стебли от каждой головки сходятся к ленте и идут вниз пучком
-    const all = [...parts].sort((a, b) => a.x - b.x); // слева направо, чтобы пучок под лентой не перекрещивался
-    const n = all.length;
-    stems = all.map((p, i) => {
-      const sx = p.x, sy = p.y + p.size * (p.green ? 0.3 : 0.25);
-      const bx = tie.x + (i - (n - 1) / 2) * Math.min(2.2, 26 / n), ex = tie.x + (i - (n - 1) / 2) * Math.min(5.5, 64 / n);
-      return `<path d="M${f1(sx)} ${f1(sy)}C${f1(sx)} ${f1((sy + tie.y) / 2 + 10)} ${f1(bx)} ${f1(tie.y - 30)} ${f1(bx)} ${f1(tie.y)}L${f1(ex)} ${f1(tie.y + 74)}"/>`;
-    }).join('');
-    stems = `<g fill="none" stroke="${st[0]}" stroke-width="3.6" stroke-linecap="round">${stems}</g><g fill="none" stroke="${st[1]}" stroke-width="1" stroke-linecap="round" opacity=".5">${stems.replace(/<g[^>]*>|<\/g>/g, '')}</g>`;
-    const { x, y } = tie;
-    bow = `<g transform="translate(${f1(x)} ${f1(y)})"><path d="M-3 2c-10 10-14 30-12 44 6-6 10-14 12-20M3 2c10 10 14 30 12 44-6-6-10-14-12-20" fill="${rb[2]}"/>` +
-      `<path d="M0 0c-14-16-38-18-40-6s22 14 40 6zM0 0c14-16 38-18 40-6s-22 14-40 6z" fill="${rb[0]}" stroke="${rb[1]}" stroke-width="1.5"/>` +
-      `<rect x="-14" y="-7" width="28" height="14" rx="6" fill="${rb[0]}" stroke="${rb[1]}" stroke-width="1.5"/><rect x="-6" y="-8" width="12" height="16" rx="5" fill="${rb[3]}"/></g>`;
-  }
-  const imgs = parts.map((p) => {
-    const m = Math.max(p.w, p.h), w = (p.size * p.w) / m, h = (p.size * p.h) / m;
-    return `<image href="img/h-${p.img}.webp" x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" transform="translate(${f1(p.x)} ${f1(p.y)}) rotate(${p.rot.toFixed(0)})"/>`;
-  }).join('');
-  return `<svg viewBox="0 0 400 400" class="bq" role="img" aria-label="${label || 'Ваш букет'}"><defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".35"/></filter></defs>${stems}<g filter="url(#sh)">${imgs}</g>${bow}</svg>`;
+  const { rb, st } = looks(shop);
+  if (!parts.length) return `<svg viewBox="0 0 400 400" class="bq" role="img" aria-label="Букет пока пустой">${EMPTY}</svg>`;
+  const bow = tie ? `<g transform="translate(${f1(tie.x)} ${f1(tie.y)})">${bowSvg(rb)}</g>` : '';
+  const imgs = parts.map((p) => `<g transform="${place(p)}">${headSvg(p)}</g>`).join('');
+  return `<svg viewBox="0 0 400 400" class="bq" role="img" aria-label="${label || 'Ваш букет'}"><defs>${SHADOW('sh')}</defs>${stemsSvg(parts, tie, st)}<g filter="url(#sh)">${imgs}</g>${bow}</svg>`;
 }
 
 
@@ -331,6 +343,18 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
     return e;
   };
   const counts = {};
+  // «Уменьшить движение» в телефоне: без снега и анимаций, всё сразу на месте
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const still = () => calm.matches;
+  const go = (target, focusEl) => {
+    // раздел, к которому едем, сразу проявлен: иначе его сдвиг спрячет заголовок за краем экрана
+    const box = target.closest('.reveal');
+    if (box && !box.classList.contains('shown')) {
+      box.style.transition = 'none'; box.classList.add('shown'); void box.offsetHeight; box.style.transition = '';
+    }
+    target.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' });
+    if (focusEl) focusEl.focus({ preventScroll: true });
+  };
   const day = $('#day'), time = $('#time'), send = $('#send'), bar = $('#bar');
   let days = [];
 
@@ -341,10 +365,15 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
   if (!m && startSet) Object.assign(counts, startSet.items);
   if (m) for (const pair of m[1].split(',')) { const [id, k] = pair.split(':'); if (shop.flowers.some((f) => f.id === id)) counts[id] = Math.min(99, Number(k) || 0); }
 
-  function update(said) {
+  let offWas = null;
+  function update(said, how) {
     const r = countBouquet(counts, shop), total = rub(r.total);
-    for (const e of $$('[data-bouquet]')) e.innerHTML = bouquetSvg(counts, shop, `Ваш букет: ${countText(r)}`);
-    for (const e of $$('[data-sum]')) e.textContent = total;
+    view.draw(counts, r, how);
+    for (const e of $$('[data-sum]')) countTo(e, r.total);
+    // скидка только что сработала — строка скидки подсвечивается один раз
+    const offNow = r.lines.filter((l) => l.off).length;
+    if (offWas !== null && offNow > offWas) for (const e of $$('[data-got], [data-offrow]')) flash(e);
+    offWas = offNow;
     for (const e of $$('[data-count]')) e.textContent = countText(r);
     for (const e of $$('[data-even]')) e.hidden = !r.even;
     for (const e of $$('[data-reset]')) e.hidden = r.empty;
@@ -384,6 +413,187 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
     }, shop, rub);
   }
 
+
+  // ---- Сумма быстро досчитывает до нового числа (около 0,35 с)
+  function countTo(e, to) {
+    const from = e._v == null ? to : e._v;
+    cancelAnimationFrame(e._raf);
+    if (still() || from === to) { e._v = to; e.textContent = rub(to); return; }
+    const t0 = performance.now(), dur = 350;
+    const tick = (t) => {
+      const k = Math.min(1, (t - t0) / dur), ease = 1 - (1 - k) ** 3;
+      e._v = Math.round(from + (to - from) * ease);
+      e.textContent = rub(k < 1 ? e._v : to);
+      if (k < 1) e._raf = requestAnimationFrame(tick); else e._v = to;
+    };
+    e._raf = requestAnimationFrame(tick);
+    clearTimeout(e._end);
+    e._end = setTimeout(() => { if (e._v !== to) { cancelAnimationFrame(e._raf); e._v = to; e.textContent = rub(to); } }, dur + 150);
+  }
+  function flash(e) {
+    if (still() || e.hidden) return;
+    e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash');
+    e.addEventListener('animationend', () => e.classList.remove('flash'), { once: true });
+  }
+
+  // ---- Букет на витрине: каждый цветок — свой элемент, поэтому он плавно встаёт на новое место.
+  // Новый цветок мягко появляется, убранный — исчезает. Набор собирается заново меньше чем за секунду.
+  const view = (() => {
+    const host = $('[data-bouquet]');
+    const NS = 'http://www.w3.org/2000/svg';
+    const { rb, st } = looks(shop);
+    host.innerHTML = `<svg viewBox="0 0 400 400" class="bq live" role="img" aria-label="Ваш букет"><defs>${SHADOW('shv')}</defs><g class="empty">${EMPTY}</g><g class="stems"></g><g class="heads" filter="url(#shv)"></g><g class="bow" style="opacity:0">${bowSvg(rb)}</g></svg>`;
+    const svg = host.firstChild, heads = svg.querySelector('.heads'), stems = svg.querySelector('.stems'), bowEl = svg.querySelector('.bow'), empty = svg.querySelector('.empty');
+    const live = new Set(); // нарисованные цветы
+    let tidy = 0;
+    const f = (n) => n.toFixed(1);
+    const tf = (p, k = 1) => `translate(${f(p.x)}px, ${f(p.y)}px) rotate(${p.rot.toFixed(0)}deg) scale(${(p.size * k / 100).toFixed(4)})`;
+    const make = (html) => { const g = document.createElementNS(NS, 'g'); g.innerHTML = html; return g; };
+    function draw(c, r, how) {
+      const { parts, tie } = bouquetLayout(c, shop);
+      const calmNow = still() || how === 'init';
+      svg.setAttribute('aria-label', r.empty ? 'Букет пока пустой' : `Ваш букет: ${countText(r)}`);
+      empty.style.opacity = parts.length ? 0 : 1;
+      const set = how === 'set';
+      // Одинаковые цветы взаимозаменяемы: каждый уже нарисованный цветок едет на ближайшее новое место своего вида,
+      // поэтому при добавлении цветы мягко раздвигаются, а не перебегают через весь букет.
+      const pool = new Map(); // вид → нарисованные элементы
+      for (const g of live) { if (!pool.has(g._id)) pool.set(g._id, []); pool.get(g._id).push(g); }
+      const use = new Map(); // часть → элемент
+      if (!set) {
+        const byId = new Map();
+        parts.forEach((p) => { if (!byId.has(p.id)) byId.set(p.id, []); byId.get(p.id).push(p); });
+        for (const [id, ps] of byId) {
+          const olds = pool.get(id) || [];
+          const pairs = [];
+          for (const p of ps) for (const g of olds) pairs.push([(g._p.x - p.x) ** 2 + (g._p.y - p.y) ** 2, p, g]);
+          pairs.sort((x, y) => x[0] - y[0]);
+          const usedG = new Set();
+          for (const [, p, g] of pairs) if (!use.has(p) && !usedG.has(g)) { use.set(p, g); usedG.add(g); }
+        }
+      }
+      const kept = new Set(use.values());
+      // убранные цветы исчезают
+      for (const g of [...live]) {
+        if (kept.has(g)) continue;
+        live.delete(g);
+        if (calmNow) { g.remove(); continue; }
+        g.style.transitionDelay = '0ms';
+        g.style.opacity = 0;
+        g.style.transform = g.style.transform.replace(/scale\(([\d.]+)\)/, (m, v) => `scale(${(v * 0.6).toFixed(4)})`);
+        setTimeout(() => g.remove(), 340);
+      }
+      // набор: старые гаснут, новые сразу начинают появляться одна за другой — окно не пустеет, всё меньше секунды
+      const n = parts.length, gap = set ? Math.min(24, 360 / Math.max(n, 1)) : 0, stemAt = set ? Math.round(60 + n * gap * 0.7) : 0;
+      parts.forEach((p, i) => {
+        let g = use.get(p);
+        if (!g) {
+          g = make(headSvg(p));
+          g.setAttribute('class', 'fl');
+          g._id = p.id;
+          live.add(g);
+          // ставим на место в порядке рисования: перед следующим уже нарисованным цветком
+          const next = parts.slice(i + 1).map((q) => use.get(q)).find((x) => x && x.parentNode === heads);
+          heads.insertBefore(g, next || null);
+          if (!calmNow) {
+            g.style.transition = 'none';
+            g.style.opacity = 0;
+            g.style.transform = tf({ ...p, y: set ? p.y + 14 : p.y }, 0.55);
+            void g.getBoundingClientRect();
+            g.style.transition = '';
+            g.style.transitionDelay = set ? `${Math.round(60 + i * gap)}ms` : '0ms';
+          }
+          use.set(p, g);
+        } else g.style.transitionDelay = '0ms';
+        g._p = { x: p.x, y: p.y };
+        g.style.opacity = 1;
+        g.style.transform = tf(p);
+      });
+      // стебли: новые проявляются, старые гаснут
+      // старые стебли гаснут в тот же миг, когда проявляются новые
+      for (const old of [...stems.children]) {
+        if (calmNow) { old.remove(); continue; }
+        old.style.transitionDelay = stemAt + 'ms'; old.style.opacity = 0; setTimeout(() => old.remove(), stemAt + 340);
+      }
+      if (tie && n) {
+        const sg = make(stemsSvg(parts, tie, st));
+        sg.setAttribute('class', 'sv');
+        if (!calmNow) { sg.style.opacity = 0; stems.appendChild(sg); void sg.getBoundingClientRect(); sg.style.transitionDelay = stemAt + 'ms'; }
+        else stems.appendChild(sg);
+        sg.style.opacity = 1;
+        bowEl.style.transform = `translate(${f(tie.x)}px, ${f(tie.y)}px)`;
+        bowEl.style.opacity = 1;
+      } else bowEl.style.opacity = 0;
+      // когда всё встало, порядок рисования приводим к новому (середина купола сверху)
+      clearTimeout(tidy);
+      tidy = setTimeout(() => {
+        const order = parts.map((p) => use.get(p)).filter((g) => g && live.has(g));
+        const now = [...heads.children].filter((x) => order.includes(x));
+        if (order.some((g, i) => now[i] !== g)) for (const g of order) heads.appendChild(g);
+      }, calmNow ? 0 : 1100);
+    }
+    return { draw };
+  })();
+
+  // ---- Лёгкий редкий снег на ночной улице, за витриной. Внутри окна его нет: окно лежит поверх.
+  function snow() {
+    const hero = $('.hero');
+    if (still() || !hero || !window.requestAnimationFrame) return;
+    const cv = document.createElement('canvas');
+    cv.className = 'snow'; cv.setAttribute('aria-hidden', 'true');
+    hero.prepend(cv);
+    const ctx = cv.getContext('2d');
+    if (!ctx) { cv.remove(); return; }
+    let W = 0, H = 0, flakes = [], on = true, raf = 0, last = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    function size() {
+      W = hero.clientWidth; H = hero.clientHeight;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const want = Math.min(70, Math.round((W * H) / 22000));
+      while (flakes.length < want) flakes.push(flake(true));
+      flakes.length = want;
+    }
+    function flake(any) {
+      return { x: Math.random() * W, y: any ? Math.random() * H : -6, r: 0.7 + Math.random() * 1.6, v: 14 + Math.random() * 22, a: 0.25 + Math.random() * 0.45, ph: Math.random() * 6.3, sw: 6 + Math.random() * 14 };
+    }
+    function frame(t) {
+      raf = 0;
+      if (!on) return;
+      const dt = Math.min(0.05, last ? (t - last) / 1000 : 0); last = t;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#fff';
+      for (const s of flakes) {
+        s.y += s.v * dt; s.ph += dt * 0.8;
+        if (s.y > H + 6) Object.assign(s, flake(false));
+        ctx.globalAlpha = s.a;
+        ctx.beginPath(); ctx.arc(s.x + Math.sin(s.ph) * s.sw, s.y, s.r, 0, 6.283); ctx.fill();
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    const run = (yes) => { on = yes && !document.hidden && !still(); last = 0; if (on && !raf) raf = requestAnimationFrame(frame); };
+    size();
+    if (window.ResizeObserver) new ResizeObserver(size).observe(hero); else addEventListener('resize', size);
+    let seen = true;
+    new IntersectionObserver(([x]) => { seen = x.isIntersecting; run(seen); }).observe(hero);
+    document.addEventListener('visibilitychange', () => run(seen));
+    calm.addEventListener && calm.addEventListener('change', () => { if (still()) { on = false; cv.remove(); } });
+    run(true);
+  }
+
+  // ---- Разделы мягко проявляются при прокрутке, один раз. Без поддержки — всё видно сразу.
+  function reveal() {
+    if (still() || !window.IntersectionObserver) return;
+    const els = $$('main section > .wrap');
+    const io = new IntersectionObserver((xs) => {
+      for (const x of xs) if (x.isIntersecting) { x.target.classList.add('shown'); io.unobserve(x.target); }
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.04 });
+    for (const e of els) { e.classList.add('reveal'); io.observe(e); }
+    document.documentElement.classList.add('motion');
+    // на всякий случай: при печати всё видно
+    addEventListener('beforeprint', () => els.forEach((e) => e.classList.add('shown')));
+  }
+
   // ---- Часы и время
   function fillTimes() {
     const d = days.find((x) => x.key === day.value) || days[0], was = time.value;
@@ -407,7 +617,9 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
   let sumSeen = true, orderSeen = false;
   function showBar() {
     const on = !send.disabled && !sumSeen && !orderSeen;
-    bar.hidden = !on;
+    bar.classList.toggle('on', on);
+    bar.setAttribute('aria-hidden', String(!on));
+    bar.inert = !on;
   }
   new IntersectionObserver(([x]) => { sumSeen = x.isIntersecting; showBar(); }).observe($('#total'));
   new IntersectionObserver(([x]) => { orderSeen = x.isIntersecting; showBar(); }, { rootMargin: '0px 0px -40% 0px' }).observe($('#order'));
@@ -426,13 +638,13 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
       const set = shop.sets.find((x) => x.id === s.dataset.set);
       for (const k of Object.keys(counts)) delete counts[k];
       Object.assign(counts, set.items);
-      update(`Набор «${set.name}»`);
+      update(`Набор «${set.name}»`, 'set');
       return;
     }
     if (e.target.closest('[data-reset]')) {
       for (const k of Object.keys(counts)) counts[k] = 0;
       update('Букет пустой, добавьте цветы');
-      $('#pick-h').scrollIntoView({ block: 'start' });
+      go($('#flowers-h'), $('#flowers-h'));
       return;
     }
     const t = e.target.closest('[data-tab]');
@@ -442,7 +654,9 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
       return;
     }
     const a = e.target.closest('[data-go]');
-    if (a) { e.preventDefault(); $('#order').scrollIntoView(); $('#order-h').focus({ preventScroll: true }); }
+    if (a) { e.preventDefault(); go($('#order'), $('#order-h')); return; }
+    const own = e.target.closest('a[href="#flowers-h"]');
+    if (own) { e.preventDefault(); go($('#flowers-h'), $('#flowers-h')); }
   });
   day.addEventListener('change', () => { fillTimes(); update(); });
   for (const x of [time, $('#wish'), $('#card')]) x.addEventListener('input', () => update());
@@ -464,8 +678,10 @@ const whatsappUrl = (phone, text) => `https://wa.me/${phone}?text=${encodeURICom
     $('#result').scrollIntoView({ block: 'nearest' });
   });
 
+  snow();
+  reveal();
   clock();
   setInterval(clock, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) clock(); });
-  update();
+  update(null, 'init');
 })();
